@@ -25,9 +25,9 @@
         "android15-6.6"
       ],
       "daemon": {
-        "url": "https://raw.githubusercontent.com/rushiranpise/Root-My-Galaxy-Payloads/main/kernelsu/ksud-rsksu-generic-kdp",
-        "size": 4798280,
-        "sha256": "a1445e9217d5629831d626e85ded4100af3296149ce0cdc3e400611b299fbe44",
+        "url": "https://raw.githubusercontent.com/Pro309x/RMG-Payloads/main/kernelsu/ksud-rsksu-generic-kdp",
+        "size": 5003336,
+        "sha256": "a12789cae3d35df7ccd99552b1a8c83e1124bcb2b48cf21819dd50fc8337aa2c",
         "version": "4.2.0-rc3"
       }
     },
