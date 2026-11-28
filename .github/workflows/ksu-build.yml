@@ -42,6 +42,11 @@ on:
         required: false
         type: string
         default: 'v3.3.0'
+      daemon_version:
+        description: 'Version name to publish for a commit ref (for example 4.2.0-rc3)'
+        required: false
+        type: string
+        default: ''
       ddk_release:
         description: 'DDK image release'
         required: false
@@ -93,6 +98,10 @@ on:
         description: 'Tag to build (needs a matching kernelsu/patches/<name>-<ref>-*.patch)'
         required: true
         default: 'v3.3.0'
+      daemon_version:
+        description: 'Version name to publish for a commit ref (for example 4.2.0-rc3)'
+        required: false
+        default: ''
       ddk_release:
         description: 'DDK image release'
         required: true
@@ -1196,7 +1205,7 @@ jobs:
           python3 tools/generic_daemon.py \
             --repo . --daemon "$daemon" --artifact "kernelsu/$daemon" \
             --flavor "${{ env.FLAVOR }}" --expect '${{ env.KMI_SET }}' \
-            --version "${{ env.KSU_REF }}" \
+            --version "${{ inputs.daemon_version || env.KSU_REF }}" \
             ${{ env.FLAVOR == 'kernelsu-next-test' && '--branch' || '' }} \
             --url-prefix "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}"
 
