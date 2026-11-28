@@ -11,7 +11,7 @@ from 30000, while ReSukiSU adds 700 to the same count (`30000 + $(KSU_LOCAL_VERS
 why a flavour is an input here rather than an assumption. Each project also names itself on the line
 it prints, and that name is held against the flavour this run asked for: a build that says `KernelSU`
 while the job asked for `resukisu` is a build from the wrong repository, which is the one mistake the
-number alone cannot see.
+number alone cannot see. ReSukiSU's later BakaSU rename is an allowed project-name alias.
 
 Two ways the derivation does not happen, and neither is visible in an exit status:
 
@@ -54,6 +54,15 @@ FLAVOURS: dict[str, tuple[str, int]] = {
     "resukisu": ("ReSukiSU", 700),
 }
 
+# ReSukiSU was renamed to BakaSU without changing the flavour ID or version
+# arithmetic. Old release refs print ReSukiSU; current source refs print BakaSU.
+PROJECT_ALIASES: dict[str, set[str]] = {
+    "kernelsu": {"KernelSU"},
+    "kernelsu-next": {"KernelSU-Next"},
+    "kernelsu-next-test": {"KernelSU-Next"},
+    "resukisu": {"ReSukiSU", "BakaSU"},
+}
+
 # `MULTILINE`, because a build log is read whole and every line of it is a candidate: this is also
 # what keeps `version fallback:` from being read as a version - it has no colon-and-number after
 # the word `version`.
@@ -62,7 +71,7 @@ FLAVOURS: dict[str, tuple[str, int]] = {
 # `version:` is the other two's, so both are read. `version name:` matches neither, deliberately: it
 # carries the tag and the commit, not the number this checks.
 REPORTED = re.compile(
-    r"-- (?P<project>KernelSU(?:-Next)?|ReSukiSU) version(?: code)?: (?P<version>[0-9]+)[ \t]*\r?$",
+    r"-- (?P<project>KernelSU(?:-Next)?|ReSukiSU|BakaSU) version(?: code)?: (?P<version>[0-9]+)[ \t]*\r?$",
     re.MULTILINE,
 )
 FALLBACK = re.compile(
@@ -173,6 +182,21 @@ def self_test() -> int:
             print(f"  {flavour}: {commits} commits gives {expected_version(flavour, commits)}, not {version}")
             failures += 1
 
+    # BakaSU is the current project name for the same ReSukiSU flavour and +700
+    # version arithmetic. Keep both the old release name and the renamed source
+    # line accepted.
+    for line, expected in (
+        ("-- ReSukiSU version code: 35144", 35144),
+        ("-- BakaSU version code: 35289", 35289),
+    ):
+        match = REPORTED.search(line)
+        if not match or match.group("project") not in PROJECT_ALIASES["resukisu"]:
+            print(f"  resukisu: renamed project line {line!r} is not accepted")
+            failures += 1
+        elif int(match.group("version")) != expected:
+            print(f"  resukisu: read {match.group('version')}, expected {expected}")
+            failures += 1
+
     # A ReSukiSU log line is not a KernelSU one, and the numbers differ by the offset - which is the
     # whole reason the flavour is an input rather than a guess.
     if expected_version("resukisu", 100) - expected_version("kernelsu", 100) != 700:
@@ -222,7 +246,9 @@ def main() -> int:
     with open(arguments.log, encoding="utf-8", errors="replace") as handle:
         text = handle.read()
 
-    project, offset = FLAVOURS[arguments.flavor]
+    _project, offset = FLAVOURS[arguments.flavor]
+    project_aliases = PROJECT_ALIASES[arguments.flavor]
+    project_names = " or ".join(sorted(project_aliases))
 
     expected_count = commits_at(arguments.tree)
     if expected_count is None:
@@ -245,7 +271,7 @@ def main() -> int:
 
     if not reads:
         print(
-            f"error: the build printed no {project} version line, so it could not be counted.\n"
+            f"error: the build printed no {project_names} version line, so it could not be counted.\n"
             f"       The module would report something other than {arguments.flavor}'s own number.",
             file=sys.stderr,
         )
@@ -257,10 +283,10 @@ def main() -> int:
     # The name is the one thing the number cannot state: `30000 + count` from the wrong repository is
     # a different KernelSU, and the pair would be built from a tree this flavour does not use.
     named = {name for name, _value in reads}
-    if project not in named:
+    if not project_aliases.intersection(named):
         print(
             f"error: this run is building {arguments.flavor}, whose Kbuild prints\n"
-            f"       `-- {project} version...`, but this log names {', '.join(sorted(named))}.\n"
+            f"       `-- {project_names} version...`, but this log names {', '.join(sorted(named))}.\n"
             "       The patch and the repository do not belong to the same flavour.",
             file=sys.stderr,
         )
@@ -280,7 +306,10 @@ def main() -> int:
         return 1
 
     offset_text = f" + {offset}" if offset else ""
-    print(f"module version {expected} = {VERSION_BASE}{offset_text} + {expected_count} commits at this tag ({project})")
+    print(
+        f"module version {expected} = {VERSION_BASE}{offset_text} + {expected_count} commits "
+        f"at this ref ({project_names})"
+    )
 
     if arguments.receipt:
         commit = head(arguments.tree)
