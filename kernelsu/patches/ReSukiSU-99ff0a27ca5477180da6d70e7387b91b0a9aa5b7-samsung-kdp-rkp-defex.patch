@@ -539,19 +539,45 @@ index aa901971..45c1dd64 100644
      return ret;
  }
 diff --git a/kernel/feature/selinux_hide/selinux_hide_auto.c b/kernel/feature/selinux_hide/selinux_hide_auto.c
-index a37b1d0c..661e67bf 100644
+index a37b1d0c..d1f45fae 100644
 --- a/kernel/feature/selinux_hide/selinux_hide_auto.c
 +++ b/kernel/feature/selinux_hide/selinux_hide_auto.c
-@@ -15,6 +15,8 @@
+@@ -15,6 +15,9 @@
  #include <linux/rwlock_types.h>
  #include <linux/security.h>
  #include <linux/xattr.h>
 +#include <linux/kprobes.h>
 +#include <linux/xarray.h>
++#include <linux/string.h>
  
  #include <ss/context.h>
  #include <ss/mls.h>
-@@ -179,6 +181,10 @@ static write_op_fn orig_context_write, orig_access_write;
+@@ -173,12 +176,35 @@ static write_op_fn *selinux_write_op;
+ static write_op_fn *context_write, *access_write;
+ static write_op_fn orig_context_write, orig_access_write;
+ 
++/* Temporary, narrowly-scoped diagnostics for DirtySepolicy's probes. */
++static const char *sel_hide_diag_marker(const char *buf, size_t size)
++{
++    static const char * const markers[] = {
++        "ksu", "lsposed", "magisk", "adbroot", "xposed",
++        "system_server", "adb_data_file", "rootfs", "tmpfs",
++        "untrusted_app", "app_zygote",
++    };
++    size_t i;
++
++    if (!buf)
++        return NULL;
++    for (i = 0; i < ARRAY_SIZE(markers); i++) {
++        if (strnstr(buf, markers[i], size))
++            return markers[i];
++    }
++    return NULL;
++}
++
+ // clang-format off
+     #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+         struct ksu_lsm_hook selinux_setprocattr_hook =
              KSU_LSM_HOOK_INIT(setprocattr, "selinux_setprocattr", ksu_handle_selinux_setprocattr, 0);
      #endif
  
@@ -562,7 +588,7 @@ index a37b1d0c..661e67bf 100644
      #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) &&                                                                   \
          (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0) || defined(KSU_COMPAT_HAS_LIST_OF_LSM_HOOKS))
          static setprocattr_fn ksu_orig_setprocattr;
-@@ -610,6 +616,281 @@ static int my_sel_open_handle_status(struct inode *inode, struct file *filp)
+@@ -610,6 +636,323 @@ static int my_sel_open_handle_status(struct inode *inode, struct file *filp)
      return ret;
  }
  
@@ -604,21 +630,39 @@ index a37b1d0c..661e67bf 100644
 +
 +static int __nocfi sel_hide_status_open_tramp(struct inode *inode, struct file *filp)
 +{
++    bool enabled = ksu_selinux_hide_enabled;
 +    int ret = my_sel_open_handle_status(inode, filp);
++
++    if (ksu_get_uid_t(current_uid()) >= 10000)
++        pr_info_ratelimited("selinux_hide: diag status_open uid=%u enabled=%d fake=%d ret=%d\n",
++                            (unsigned int)ksu_get_uid_t(current_uid()), enabled, !!fake_status, ret);
 +    sel_hide_guard_exit();
 +    return ret;
 +}
 +
 +static ssize_t __nocfi sel_hide_write_context_tramp(struct file *file, char *buf, size_t size)
 +{
++    const char *marker = sel_hide_diag_marker(buf, size);
 +    ssize_t ret = my_write_context(file, buf, size);
++
++    if (marker)
++        pr_info_ratelimited("selinux_hide: diag context uid=%u marker=%s ret=%zd enabled=%d\n",
++                            (unsigned int)ksu_get_uid_t(current_uid()), marker, ret,
++                            ksu_selinux_hide_enabled);
 +    sel_hide_guard_exit();
 +    return ret;
 +}
 +
 +static ssize_t __nocfi sel_hide_write_access_tramp(struct file *file, char *buf, size_t size)
 +{
++    const char *marker = sel_hide_diag_marker(buf, size);
 +    ssize_t ret = my_write_access(file, buf, size);
++
++    if (marker)
++        pr_info_ratelimited("selinux_hide: diag access uid=%u marker=%s ret=%zd response=%.*s enabled=%d\n",
++                            (unsigned int)ksu_get_uid_t(current_uid()), marker, ret,
++                            ret > 0 ? (int)min_t(size_t, ret, 64) : 0, buf,
++                            ksu_selinux_hide_enabled);
 +    sel_hide_guard_exit();
 +    return ret;
 +}
@@ -726,7 +770,13 @@ index a37b1d0c..661e67bf 100644
 +#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 +static int __nocfi sel_hide_setprocattr_tramp(const char *name, void *value, size_t size)
 +{
++    const char *marker = !strcmp(name, "current") ? sel_hide_diag_marker(value, size) : NULL;
 +    int ret = ksu_handle_selinux_setprocattr(name, value, size);
++
++    if (marker)
++        pr_info_ratelimited("selinux_hide: diag setprocattr uid=%u marker=%s ret=%d enabled=%d\n",
++                            (unsigned int)ksu_get_uid_t(current_uid()), marker, ret,
++                            ksu_selinux_hide_enabled);
 +    sel_hide_guard_exit();
 +    return ret;
 +}
@@ -747,7 +797,13 @@ index a37b1d0c..661e67bf 100644
 +static int __nocfi sel_hide_inode_setxattr_tramp(struct mnt_idmap *idmap, struct dentry *dentry, const char *name,
 +                                                  const void *value, size_t size, int flags)
 +{
++    const char *marker = !strcmp(name, XATTR_NAME_SELINUX) ? sel_hide_diag_marker(value, size) : NULL;
 +    int ret = ksu_handle_selinux_inode_setxattr(idmap, dentry, name, value, size, flags);
++
++    if (marker)
++        pr_info_ratelimited("selinux_hide: diag setxattr uid=%u marker=%s ret=%d enabled=%d\n",
++                            (unsigned int)ksu_get_uid_t(current_uid()), marker, ret,
++                            ksu_selinux_hide_enabled);
 +    sel_hide_guard_exit();
 +    return ret;
 +}
@@ -755,7 +811,13 @@ index a37b1d0c..661e67bf 100644
 +static int __nocfi sel_hide_inode_setxattr_tramp(struct user_namespace *mnt_userns, struct dentry *dentry,
 +                                                  const char *name, const void *value, size_t size, int flags)
 +{
++    const char *marker = !strcmp(name, XATTR_NAME_SELINUX) ? sel_hide_diag_marker(value, size) : NULL;
 +    int ret = ksu_handle_selinux_inode_setxattr(mnt_userns, dentry, name, value, size, flags);
++
++    if (marker)
++        pr_info_ratelimited("selinux_hide: diag setxattr uid=%u marker=%s ret=%d enabled=%d\n",
++                            (unsigned int)ksu_get_uid_t(current_uid()), marker, ret,
++                            ksu_selinux_hide_enabled);
 +    sel_hide_guard_exit();
 +    return ret;
 +}
@@ -763,7 +825,13 @@ index a37b1d0c..661e67bf 100644
 +static int __nocfi sel_hide_inode_setxattr_tramp(struct dentry *dentry, const char *name, const void *value,
 +                                                  size_t size, int flags)
 +{
++    const char *marker = !strcmp(name, XATTR_NAME_SELINUX) ? sel_hide_diag_marker(value, size) : NULL;
 +    int ret = ksu_handle_selinux_inode_setxattr(dentry, name, value, size, flags);
++
++    if (marker)
++        pr_info_ratelimited("selinux_hide: diag setxattr uid=%u marker=%s ret=%d enabled=%d\n",
++                            (unsigned int)ksu_get_uid_t(current_uid()), marker, ret,
++                            ksu_selinux_hide_enabled);
 +    sel_hide_guard_exit();
 +    return ret;
 +}
@@ -844,7 +912,7 @@ index a37b1d0c..661e67bf 100644
  static void hook_selinux_status_open()
  {
      if (orig_sel_open_handle_status)
-@@ -627,11 +908,15 @@ static void hook_selinux_status_open()
+@@ -627,11 +970,15 @@ static void hook_selinux_status_open()
          }
          sel_open_handle_status_slot = &ops->open;
      }
@@ -863,7 +931,7 @@ index a37b1d0c..661e67bf 100644
          sel_open_handle_status_slot = NULL;
          orig_sel_open_handle_status = NULL;
      }
-@@ -645,7 +930,11 @@ extern void ksu_unregister_setxattr_lsm_hook();
+@@ -645,7 +992,11 @@ extern void ksu_unregister_setxattr_lsm_hook();
  static void ksu_selinux_hide_unhook()
  {
      int ret;
@@ -876,7 +944,7 @@ index a37b1d0c..661e67bf 100644
          ret =
              ksu_patch_text(context_write, &orig_context_write, sizeof(orig_context_write), KSU_PATCH_TEXT_FLUSH_DCACHE);
          orig_context_write = NULL;
-@@ -653,16 +942,36 @@ static void ksu_selinux_hide_unhook()
+@@ -653,16 +1004,36 @@ static void ksu_selinux_hide_unhook()
              pr_err("selinux_hide: exit: patch_text context_write err: %d\n", ret);
          }
      }
@@ -916,7 +984,7 @@ index a37b1d0c..661e67bf 100644
  #elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0) || defined(KSU_COMPAT_HAS_LIST_OF_LSM_HOOKS)
      if (ksu_orig_setprocattr) {
          ret = ksu_patch_text((void *)selinux_setprocattr_hook_ptr, &ksu_orig_setprocattr, sizeof(ksu_orig_setprocattr),
-@@ -791,36 +1100,34 @@ static int ksu_selinux_hide_hook(void)
+@@ -791,36 +1162,34 @@ static int ksu_selinux_hide_hook(void)
  
      context_write = &selinux_write_op[SEL_CONTEXT];
      pr_info("selinux_hide: context_write: 0x%lx [%pSb]\n", (unsigned long)*context_write, *context_write);
