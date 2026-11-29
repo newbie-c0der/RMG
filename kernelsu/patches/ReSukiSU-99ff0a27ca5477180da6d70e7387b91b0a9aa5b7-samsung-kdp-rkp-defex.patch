@@ -539,7 +539,7 @@ index aa901971..45c1dd64 100644
      return ret;
  }
 diff --git a/kernel/feature/selinux_hide/selinux_hide_auto.c b/kernel/feature/selinux_hide/selinux_hide_auto.c
-index a37b1d0c..4d5bb66a 100644
+index a37b1d0c..661e67bf 100644
 --- a/kernel/feature/selinux_hide/selinux_hide_auto.c
 +++ b/kernel/feature/selinux_hide/selinux_hide_auto.c
 @@ -15,6 +15,8 @@
@@ -562,7 +562,7 @@ index a37b1d0c..4d5bb66a 100644
      #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) &&                                                                   \
          (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0) || defined(KSU_COMPAT_HAS_LIST_OF_LSM_HOOKS))
          static setprocattr_fn ksu_orig_setprocattr;
-@@ -610,6 +616,217 @@ static int my_sel_open_handle_status(struct inode *inode, struct file *filp)
+@@ -610,6 +616,281 @@ static int my_sel_open_handle_status(struct inode *inode, struct file *filp)
      return ret;
  }
  
@@ -743,6 +743,44 @@ index a37b1d0c..4d5bb66a 100644
 +    .pre_handler = sel_hide_setprocattr_pre,
 +};
 +
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0) || defined(KSU_COMPAT_USE_6_3_INODE_SETXAATR)
++static int __nocfi sel_hide_inode_setxattr_tramp(struct mnt_idmap *idmap, struct dentry *dentry, const char *name,
++                                                  const void *value, size_t size, int flags)
++{
++    int ret = ksu_handle_selinux_inode_setxattr(idmap, dentry, name, value, size, flags);
++    sel_hide_guard_exit();
++    return ret;
++}
++#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0) || defined(KSU_COMPAT_USE_5_12_INODE_SETXAATR)
++static int __nocfi sel_hide_inode_setxattr_tramp(struct user_namespace *mnt_userns, struct dentry *dentry,
++                                                  const char *name, const void *value, size_t size, int flags)
++{
++    int ret = ksu_handle_selinux_inode_setxattr(mnt_userns, dentry, name, value, size, flags);
++    sel_hide_guard_exit();
++    return ret;
++}
++#else
++static int __nocfi sel_hide_inode_setxattr_tramp(struct dentry *dentry, const char *name, const void *value,
++                                                  size_t size, int flags)
++{
++    int ret = ksu_handle_selinux_inode_setxattr(dentry, name, value, size, flags);
++    sel_hide_guard_exit();
++    return ret;
++}
++#endif
++
++static int sel_hide_inode_setxattr_pre(struct kprobe *p, struct pt_regs *regs)
++{
++    if (!ksu_selinux_hide_enabled || !sel_hide_guard_enter())
++        return 0;
++    instruction_pointer_set(regs, (unsigned long)sel_hide_inode_setxattr_tramp);
++    return 1;
++}
++
++static struct kprobe sel_hide_inode_setxattr_kprobe = {
++    .pre_handler = sel_hide_inode_setxattr_pre,
++};
++
 +/*
 + * The LSM table entry has no slot pointer we can write, so ksu_lsm_hook() is
 + * the only patching route for it; when that is refused the handler itself is
@@ -775,12 +813,38 @@ index a37b1d0c..4d5bb66a 100644
 +    return ret;
 +}
 +
++static int sel_hide_route_inode_setxattr(void)
++{
++    int ret = ksu_lsm_hook(&selinux_inode_setxattr_hook);
++
++    if (!ret) {
++        pr_info("selinux_hide: inode_setxattr: slot patched\n");
++        return 0;
++    }
++
++    pr_warn("selinux_hide: inode_setxattr: ksu_lsm_hook refused (%d), diverting with a kprobe\n", ret);
++
++    selinux_inode_setxattr_hook.original = (void *)find_kernel_symbol_exact("selinux_inode_setxattr");
++    if (!selinux_inode_setxattr_hook.original) {
++        pr_err("selinux_hide: selinux_inode_setxattr not found!\n");
++        return -ENOENT;
++    }
++    ret = sel_hide_register_probe(&sel_hide_inode_setxattr_kprobe, selinux_inode_setxattr_hook.original);
++    if (!ret) {
++        pr_info("selinux_hide: inode_setxattr: kprobe route active\n");
++    } else {
++        pr_err("selinux_hide: inode_setxattr: kprobe err: %d\n", ret);
++        selinux_inode_setxattr_hook.original = NULL;
++    }
++    return ret;
++}
++
 +#endif
 +
  static void hook_selinux_status_open()
  {
      if (orig_sel_open_handle_status)
-@@ -627,11 +844,15 @@ static void hook_selinux_status_open()
+@@ -627,11 +908,15 @@ static void hook_selinux_status_open()
          }
          sel_open_handle_status_slot = &ops->open;
      }
@@ -799,7 +863,7 @@ index a37b1d0c..4d5bb66a 100644
          sel_open_handle_status_slot = NULL;
          orig_sel_open_handle_status = NULL;
      }
-@@ -645,7 +866,11 @@ extern void ksu_unregister_setxattr_lsm_hook();
+@@ -645,7 +930,11 @@ extern void ksu_unregister_setxattr_lsm_hook();
  static void ksu_selinux_hide_unhook()
  {
      int ret;
@@ -812,7 +876,7 @@ index a37b1d0c..4d5bb66a 100644
          ret =
              ksu_patch_text(context_write, &orig_context_write, sizeof(orig_context_write), KSU_PATCH_TEXT_FLUSH_DCACHE);
          orig_context_write = NULL;
-@@ -653,15 +878,29 @@ static void ksu_selinux_hide_unhook()
+@@ -653,16 +942,36 @@ static void ksu_selinux_hide_unhook()
              pr_err("selinux_hide: exit: patch_text context_write err: %d\n", ret);
          }
      }
@@ -833,6 +897,7 @@ index a37b1d0c..4d5bb66a 100644
 +    // still answers like the stock kernel.
  #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 -    ksu_lsm_unhook(&selinux_setprocattr_hook);
+-    ksu_lsm_unhook(&selinux_inode_setxattr_hook);
 +    if (sel_hide_setprocattr_kprobe.addr) {
 +        unregister_kprobe(&sel_hide_setprocattr_kprobe);
 +        sel_hide_setprocattr_kprobe.addr = NULL;
@@ -841,10 +906,17 @@ index a37b1d0c..4d5bb66a 100644
 +    } else {
 +        ksu_lsm_unhook(&selinux_setprocattr_hook);
 +    }
-     ksu_lsm_unhook(&selinux_inode_setxattr_hook);
++    if (sel_hide_inode_setxattr_kprobe.addr) {
++        unregister_kprobe(&sel_hide_inode_setxattr_kprobe);
++        sel_hide_inode_setxattr_kprobe.addr = NULL;
++        selinux_inode_setxattr_hook.original = NULL;
++    } else {
++        ksu_lsm_unhook(&selinux_inode_setxattr_hook);
++    }
  #elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0) || defined(KSU_COMPAT_HAS_LIST_OF_LSM_HOOKS)
      if (ksu_orig_setprocattr) {
-@@ -791,30 +1030,29 @@ static int ksu_selinux_hide_hook(void)
+         ret = ksu_patch_text((void *)selinux_setprocattr_hook_ptr, &ksu_orig_setprocattr, sizeof(ksu_orig_setprocattr),
+@@ -791,36 +1100,34 @@ static int ksu_selinux_hide_hook(void)
  
      context_write = &selinux_write_op[SEL_CONTEXT];
      pr_info("selinux_hide: context_write: 0x%lx [%pSb]\n", (unsigned long)*context_write, *context_write);
@@ -882,6 +954,13 @@ index a37b1d0c..4d5bb66a 100644
          goto unhook;
      }
  
+-    ret = ksu_lsm_hook(&selinux_inode_setxattr_hook);
++    ret = sel_hide_route_inode_setxattr();
+     if (ret) {
+-        pr_err("selinux_hide: init: selinux_inode_setxattr_hook err: %d\n", ret);
+         goto unhook;
+     }
+ #elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0) || defined(KSU_COMPAT_HAS_LIST_OF_LSM_HOOKS)
 diff --git a/kernel/hook/arm64/patch_memory.c b/kernel/hook/arm64/patch_memory.c
 index 1ab6befe..33a8787b 100644
 --- a/kernel/hook/arm64/patch_memory.c
