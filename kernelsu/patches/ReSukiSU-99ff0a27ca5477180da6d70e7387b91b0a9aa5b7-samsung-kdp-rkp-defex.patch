@@ -539,7 +539,7 @@ index aa901971..45c1dd64 100644
      return ret;
  }
 diff --git a/kernel/feature/selinux_hide/selinux_hide_auto.c b/kernel/feature/selinux_hide/selinux_hide_auto.c
-index a37b1d0c..8dd03b67 100644
+index a37b1d0c..4d5bb66a 100644
 --- a/kernel/feature/selinux_hide/selinux_hide_auto.c
 +++ b/kernel/feature/selinux_hide/selinux_hide_auto.c
 @@ -15,6 +15,8 @@
@@ -562,7 +562,7 @@ index a37b1d0c..8dd03b67 100644
      #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) &&                                                                   \
          (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0) || defined(KSU_COMPAT_HAS_LIST_OF_LSM_HOOKS))
          static setprocattr_fn ksu_orig_setprocattr;
-@@ -610,6 +616,216 @@ static int my_sel_open_handle_status(struct inode *inode, struct file *filp)
+@@ -610,6 +616,217 @@ static int my_sel_open_handle_status(struct inode *inode, struct file *filp)
      return ret;
  }
  
@@ -592,7 +592,8 @@ index a37b1d0c..8dd03b67 100644
 +
 +    if (xa_load(&sel_hide_probe_guard, (unsigned long)current))
 +        return false;
-+    old = xa_store(&sel_hide_probe_guard, (unsigned long)current, current, GFP_KERNEL);
++    /* Kprobe pre-handlers run in atomic context and cannot sleep. */
++    old = xa_store(&sel_hide_probe_guard, (unsigned long)current, current, GFP_ATOMIC);
 +    return !IS_ERR(old);
 +}
 +
@@ -779,7 +780,7 @@ index a37b1d0c..8dd03b67 100644
  static void hook_selinux_status_open()
  {
      if (orig_sel_open_handle_status)
-@@ -627,11 +843,15 @@ static void hook_selinux_status_open()
+@@ -627,11 +844,15 @@ static void hook_selinux_status_open()
          }
          sel_open_handle_status_slot = &ops->open;
      }
@@ -798,7 +799,7 @@ index a37b1d0c..8dd03b67 100644
          sel_open_handle_status_slot = NULL;
          orig_sel_open_handle_status = NULL;
      }
-@@ -645,7 +865,11 @@ extern void ksu_unregister_setxattr_lsm_hook();
+@@ -645,7 +866,11 @@ extern void ksu_unregister_setxattr_lsm_hook();
  static void ksu_selinux_hide_unhook()
  {
      int ret;
@@ -811,7 +812,7 @@ index a37b1d0c..8dd03b67 100644
          ret =
              ksu_patch_text(context_write, &orig_context_write, sizeof(orig_context_write), KSU_PATCH_TEXT_FLUSH_DCACHE);
          orig_context_write = NULL;
-@@ -653,15 +877,29 @@ static void ksu_selinux_hide_unhook()
+@@ -653,15 +878,29 @@ static void ksu_selinux_hide_unhook()
              pr_err("selinux_hide: exit: patch_text context_write err: %d\n", ret);
          }
      }
@@ -843,7 +844,7 @@ index a37b1d0c..8dd03b67 100644
      ksu_lsm_unhook(&selinux_inode_setxattr_hook);
  #elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0) || defined(KSU_COMPAT_HAS_LIST_OF_LSM_HOOKS)
      if (ksu_orig_setprocattr) {
-@@ -791,30 +1029,29 @@ static int ksu_selinux_hide_hook(void)
+@@ -791,30 +1030,29 @@ static int ksu_selinux_hide_hook(void)
  
      context_write = &selinux_write_op[SEL_CONTEXT];
      pr_info("selinux_hide: context_write: 0x%lx [%pSb]\n", (unsigned long)*context_write, *context_write);

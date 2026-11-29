@@ -18,9 +18,13 @@ revision. BakaSU has since reorganized SELinux hiding into
 `selinux_hide_auto.c`; the RKP fallback for its protected hooks is carried
 into the latter file.
 
-The patch has been checked to apply cleanly to the named commit. It has **not
-yet passed a kernel/daemon CI build or phone validation**. Do not install it
-until the CI build succeeds.
+The patch applies cleanly to the named commit, and the generic build completed
+after the version checker was taught to accept BakaSU's renamed Kbuild output.
+On-device testing then found that the SELinux-hide switch could turn on without
+the hooks doing their work. The Samsung kprobe fallback's recursion guard used
+`xa_store(..., GFP_KERNEL)` from a kprobe pre-handler, which runs in atomic
+context and cannot sleep. The patch now uses `GFP_ATOMIC`; that correction still
+needs a fresh CI publish and an on-device retest.
 
 ## Build and publish
 
@@ -43,4 +47,7 @@ publishes the artifact's real size and SHA-256 into
 `support/kernelsu-generic.json`.
 
 The CI publish step pushes a commit to the configured repository's current
-branch. Review that feed commit before installing the update on the phone.
+branch. Review that feed commit before installing the update on the phone. Once
+installed, check kernel logs for `selinux_hide: context_write: kprobe route
+active`, `selinux_hide: access_write: kprobe route active`, and
+`selinux_hide: setprocattr: kprobe route active` after enabling the feature.
