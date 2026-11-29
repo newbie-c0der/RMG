@@ -20,11 +20,15 @@ into the latter file.
 
 The patch applies cleanly to the named commit, and the generic build completed
 after the version checker was taught to accept BakaSU's renamed Kbuild output.
-On-device testing then found that the SELinux-hide switch could turn on without
-the hooks doing their work. The Samsung kprobe fallback's recursion guard used
-`xa_store(..., GFP_KERNEL)` from a kprobe pre-handler, which runs in atomic
-context and cannot sleep. The patch now uses `GFP_ATOMIC`; that correction still
-needs a fresh CI publish and an on-device retest.
+On-device testing found two SELinux-hide issues. The Samsung kprobe fallback's
+recursion guard used `xa_store(..., GFP_KERNEL)` from a kprobe pre-handler, which
+runs in atomic context and cannot sleep; it now uses `GFP_ATOMIC`. A later
+toggle-cycle report showed all routes registering again, but the DirtySepolicy
+context/access handlers were not being observed after re-enable. The automatic
+routes now remain installed while the feature is disabled and are gated by the
+enabled flag, avoiding probe unregister/re-register on each toggle. Temporary,
+rate-limited diagnostics report only DirtySepolicy-related queries. This change
+needs a fresh CI publish and on-device validation.
 
 ## Build and publish
 
@@ -48,6 +52,6 @@ publishes the artifact's real size and SHA-256 into
 
 The CI publish step pushes a commit to the configured repository's current
 branch. Review that feed commit before installing the update on the phone. Once
-installed, check kernel logs for `selinux_hide: context_write: kprobe route
-active`, `selinux_hide: access_write: kprobe route active`, and
-`selinux_hide: setprocattr: kprobe route active` after enabling the feature.
+installed, check kernel logs for `selinux_hide: diag context`, `diag access`,
+`diag setprocattr`, and `diag status_open` around the first enable and a
+disable/re-enable cycle.
