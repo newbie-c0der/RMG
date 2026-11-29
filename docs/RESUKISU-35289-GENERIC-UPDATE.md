@@ -26,9 +26,9 @@ runs in atomic context and cannot sleep; it now uses `GFP_ATOMIC`. A later
 toggle-cycle report showed all routes registering again, but the DirtySepolicy
 context/access handlers were not being observed after re-enable. The automatic
 routes now remain installed while the feature is disabled and are gated by the
-enabled flag, avoiding probe unregister/re-register on each toggle. Temporary,
-rate-limited diagnostics report only DirtySepolicy-related queries. This change
-needs a fresh CI publish and on-device validation.
+enabled flag, avoiding probe unregister/re-register on each toggle. The user
+confirmed that the toggle-cycle fix works on-device. Temporary diagnostic
+logging used during investigation has been removed.
 
 ## Build and publish
 
@@ -51,7 +51,4 @@ publishes the artifact's real size and SHA-256 into
 `support/kernelsu-generic.json`.
 
 The CI publish step pushes a commit to the configured repository's current
-branch. Review that feed commit before installing the update on the phone. Once
-installed, check kernel logs for `selinux_hide: diag context`, `diag access`,
-`diag setprocattr`, and `diag status_open` around the first enable and a
-disable/re-enable cycle.
+branch. Review that feed commit before installing the update on the phone.
