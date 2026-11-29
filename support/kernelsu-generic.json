@@ -26,8 +26,8 @@
       ],
       "daemon": {
         "url": "https://raw.githubusercontent.com/Pro309x/RMG-Payloads/main/kernelsu/ksud-rsksu-generic-kdp",
-        "size": 5010808,
-        "sha256": "4912a2ca6580eb1b19e388fb5590b5c4b9ed3f039cb246cafcd385ceb053ae69",
+        "size": 5004920,
+        "sha256": "b09878e8f838b4bbcd35739dff5b49c824e60a9c4a0ccc7c4fedb8b0f477f33d",
         "version": "4.2.0-rc3"
       }
     },
