@@ -27,6 +27,10 @@ the published files, not the embedded one. Their version arithmetic differs - Ke
 KernelSU-Next count `30000 + commits`, ReSukiSU `30700 + commits` - which is why every check that
 reads a version takes the flavour as an input.
 
+An artifact-only, single-KMI BakaSU + SUSFS experiment is described in
+[`../docs/BAKASU-SUSFS-EXPERIMENT.md`](../docs/BAKASU-SUSFS-EXPERIMENT.md). It is separate from the
+normal daemon and is not device-confirmed.
+
 ## Versioned artifacts
 
 | File | Target | KMI | Purpose |
