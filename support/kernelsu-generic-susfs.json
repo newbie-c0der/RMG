@@ -13,6 +13,19 @@
         "version": "3.4.2"
       },
       "susfs": true
+    },
+    {
+      "flavor": "resukisu",
+      "kmis": [
+        "android15-6.6"
+      ],
+      "daemon": {
+        "url": "https://raw.githubusercontent.com/Pro309x/RMG-Payloads/main/kernelsu/ksud-rsksu-generic-susfs-android15-6.6",
+        "size": 8835992,
+        "sha256": "5fb89bd171a5845fc435fcb57fa54d50217ef77304f4d801bd0450a9834355c4",
+        "version": "4.2.0-rc3"
+      },
+      "susfs": true
     }
   ]
 }
