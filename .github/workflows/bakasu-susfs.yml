@@ -41,7 +41,7 @@ on:
       susfs_ref:
         description: 'Upstream susfs commit to merge in'
         required: false
-        default: 'ba5c6d00977719f43cc827d362374a192c0e5c1a'
+        default: 'a08a2fec0e9db055ccc1d7a713c5fc28c0d89070'
       kmi:
         description: 'KMI to build for'
         required: false
@@ -55,7 +55,7 @@ env:
   SUSFS_REPO: inforcqb/susfs4ksu-lkm
   KSU_REF: 99ff0a27ca5477180da6d70e7387b91b0a9aa5b7
   # Pinned so each experimental artifact has reproducible SUSFS source provenance.
-  SUSFS_REF: ${{ inputs.susfs_ref || 'ba5c6d00977719f43cc827d362374a192c0e5c1a' }}
+  SUSFS_REF: ${{ inputs.susfs_ref || 'a08a2fec0e9db055ccc1d7a713c5fc28c0d89070' }}
   # Fixed to the exact BakaSU source revision this Samsung delta targets.
   PATCH: kernelsu/patches/ReSukiSU-99ff0a27ca5477180da6d70e7387b91b0a9aa5b7-samsung-kdp-rkp-defex.patch
 
@@ -115,6 +115,10 @@ jobs:
             cp "$f" BakaSU/kernel/susfs/
           done
           cp susfs-lkm/lsm_hook.c BakaSU/kernel/susfs/lsm_hook.c
+          # SUSFS 2.4.0 supplies Priority UID. This overlay adds the matching 0x55554
+          # SUS_PATH allow-list command, which is not present in the standalone LKM source.
+          python3 tools/patch_bakasu_susfs_path_uid.py \
+            BakaSU/kernel/susfs susfs-lkm
           # Upstream resolves the cache-flush helper at run time now and calls
           # `ksu_patch_memory_init()` from susfs_main.c before any layer patches, while that function
           # lives in the one file this merge does not take - their patch_memory.c, because the tree's
@@ -406,6 +410,10 @@ jobs:
           grep -q "sus_path" /tmp/strings.txt || { echo "::error::sus_path is not in this module"; exit 1; }
           grep -q "susfs_register_lsm_hook" /tmp/strings.txt || {
             echo "::error::this module does not carry the namespaced kprobe hook layer"; exit 1; }
+          grep -q "susfs_set_sus_path_uid_filter" /tmp/strings.txt || {
+            echo "::error::SUS_PATH UID filter command handler is missing"; exit 1; }
+          grep -q "susfs_priority_uid_supercall" /tmp/strings.txt || {
+            echo "::error::Priority UID command handler is missing"; exit 1; }
           echo "merged module: BakaSU + susfs, with our namespaced hook layer"
 
       - name: Upload the module
