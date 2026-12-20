@@ -74,7 +74,6 @@
 #include <asm/syscall.h>
 #include <asm/unistd.h>	/* __NR_newfstatat, __NR_fstat, __NR_statx, __NR_getdents64 */
 
-#include "susfs.h"
 #include "susfs_log.h"
 
 /*
