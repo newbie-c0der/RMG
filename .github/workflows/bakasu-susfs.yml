@@ -126,7 +126,7 @@ jobs:
 
           /* The fused kprobe layer does not publish through the LSM hook-head table. */
           bool ksu_lsm_hook_ready(void) { return true; }
-          void susfs_wait_for_readers(void) { synchronize_rcu(); }
+          void susfs_wait_for_readers(void) { synchronize_rcu_tasks(); }
           EOF
           # SUSFS 2.4.0 supplies Priority UID. This overlay adds the matching 0x55554
           # SUS_PATH allow-list command, which is not present in the standalone LKM source.
